@@ -63,13 +63,13 @@ class OrganizationPolicy:
 
     @staticmethod
     def return_policy_name(policy_type, target_path, policy_filename):
-        _type = 'scp' if policy_type == "SERVICE_CONTROL_POLICY" else 'tagging-policy'
-        if policy_filename != f'{_type}.json':
-            #filter the policy name to remove the .json extension
-            policy_filename = policy_filename.split('.')[0]
-            return f'adf-{_type}-{target_path}-{policy_filename}'
+        _type = "scp" if policy_type == "SERVICE_CONTROL_POLICY" else "tagging-policy"
+        if policy_filename != f"{_type}.json":
+            # Filter the policy name to remove the .json extension
+            policy_name_suffix = os.path.splitext(policy_filename)[0]
+            return f"adf-{_type}-{target_path}-{policy_name_suffix}"
         # Added for backwards-compatibility with previous versions of ADF
-        return f'adf-{_type}-{target_path}'
+        return f"adf-{_type}-{target_path}"
 
     @staticmethod
     def set_scp_attachment(access_identifier, organization_mapping, path, organizations):
@@ -98,28 +98,123 @@ class OrganizationPolicy:
                     )
 
     @staticmethod
+    def _detach_scp_safely(organizations, policy_id, target_id, keep_full_aws_access):
+        try:
+            organizations.detach_policy(policy_id, target_id)
+        except organizations.client.exceptions.ConstraintViolationException:
+            # AWS Organizations does not allow detaching the last SCP from a target.
+            try:
+                organizations.attach_policy("p-FullAWSAccess", target_id)
+            except organizations.client.exceptions.DuplicatePolicyAttachmentException:
+                pass
+            organizations.detach_policy(policy_id, target_id)
+        if keep_full_aws_access:
+            try:
+                organizations.attach_policy("p-FullAWSAccess", target_id)
+            except organizations.client.exceptions.DuplicatePolicyAttachmentException:
+                pass
+
+    @staticmethod
     def clean_and_remove_policy_attachment(
-        organization_mapping, path, policy_filename, organizations, policy_type
-    ):
-        policy_name = OrganizationPolicy.return_policy_name(policy_type, path, policy_filename)
+        organization_mapping,
+        path,
+        policy_filename,
+        organizations,
+        policy_type,
+        keep_full_aws_access=True,
+    ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        policy_name = OrganizationPolicy.return_policy_name(
+            policy_type, path, policy_filename
+        )
+        target_id = organization_mapping[path]
         policy_id = organizations.describe_policy_id_for_target(
-            organization_mapping[path],
+            target_id,
             policy_name,
             policy_type,
         )
-        if policy_type == "SERVICE_CONTROL_POLICY":
-            try:
-                organizations.attach_policy(
-                    "p-FullAWSAccess",
-                    organization_mapping[path],
+        if policy_id:
+            if policy_type == "SERVICE_CONTROL_POLICY":
+                OrganizationPolicy._detach_scp_safely(
+                    organizations, policy_id, target_id, keep_full_aws_access
                 )
-            except organizations.client.exceptions.DuplicatePolicyAttachmentException:
-                pass
+            else:
+                organizations.detach_policy(policy_id, target_id)
+            organizations.delete_policy(policy_id)
+            LOGGER.info(
+                "Policy (%s) %s will be deleted. Name is %s",
+                policy_type,
+                target_id,
+                policy_name,
+            )
+
+    def _sync_policy(
+        self,
+        organizations,
+        organization_mapping,
+        policy_type,
+        _type,
+        policy_path,
+    ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        path, policy_filename = OrganizationPolicy._trim_policy_file_name(policy_path)
+        policy_name = OrganizationPolicy.return_policy_name(
+            policy_type, path, policy_filename
+        )
+        target_id = organization_mapping[path]
+        policy_id = organizations.describe_policy_id_for_target(
+            target_id, policy_name, policy_type
+        )
+        proposed_policy = Organizations.get_policy_body(policy_path)
+
+        if policy_id:
+            current_policy = organizations.describe_policy(policy_id)
+            if self._compare_ordered_policy(
+                current_policy.get("Content")
+            ) == self._compare_ordered_policy(proposed_policy):
+                LOGGER.info(
+                    "Policy (%s) %s does not require updating. Name is: %s",
+                    _type,
+                    target_id,
+                    policy_name,
+                )
+                return path
+            LOGGER.info(
+                "Policy (%s) will be updated for %s. Name is: %s",
+                _type,
+                target_id,
+                policy_name,
+            )
+            organizations.update_policy(proposed_policy, policy_id)
+            return path
+
+        try:
+            policy_id = organizations.create_policy(
+                proposed_policy, policy_name, policy_type
+            )
+            LOGGER.info(
+                "Policy (%s) has been created for %s. Name is: %s",
+                _type,
+                target_id,
+                policy_name,
+            )
+            organizations.attach_policy(policy_id, target_id)
+        except organizations.client.exceptions.DuplicatePolicyAttachmentException:
+            LOGGER.info(
+                "Policy (%s) for %s with name %s exists and is attached already.",
+                _type,
+                target_id,
+                policy_name,
+            )
+        except organizations.client.exceptions.DuplicatePolicyException:
+            LOGGER.info(
+                "Policy (%s) for %s with name %s exists ensuring attached.",
+                _type,
+                target_id,
+                policy_name,
+            )
+            policy_id = organizations.list_policies(policy_name, policy_type)
             if policy_id:
-                organizations.detach_policy(policy_id, organization_mapping[path])
-                organizations.delete_policy(policy_id)
-                LOGGER.info('Policy (%s) %s will be deleted. Name is %s',
-                            policy_type, organization_mapping[path], policy_name)
+                organizations.attach_policy(policy_id, target_id)
+        return path
 
     def apply(
         self, organizations, parameter_store, config
@@ -149,16 +244,18 @@ class OrganizationPolicy:
             supported_policies = ["SERVICE_CONTROL_POLICY"]
 
         for policy_type in supported_policies:
-            _type = 'scp' if policy_type == "SERVICE_CONTROL_POLICY" else 'tagging-policy'
+            _type = "scp" if policy_type == "SERVICE_CONTROL_POLICY" else "tagging-policy"
+            param_name = _type.replace("-", "_")
             organizations.enable_organization_policies(policy_type)
             policy_paths = OrganizationPolicy._find_all_paths(_type)
-            LOGGER.info(
-                "Policy_paths are %s",
-                policy_paths
-            )
+            LOGGER.info("Policy_paths are %s", policy_paths)
+            active_targets = {
+                OrganizationPolicy._trim_policy_file_name(p)[0] for p in policy_paths
+            }
+
             try:
                 current_stored_policy = ast.literal_eval(
-                    parameter_store.fetch_parameter(_type)
+                    parameter_store.fetch_parameter(param_name)
                 )
                 LOGGER.info(
                     "current_stored_policy for type %s is: %s",
@@ -167,20 +264,17 @@ class OrganizationPolicy:
                 )
 
                 for stored_policy in current_stored_policy:
-                    path, policy_filename = OrganizationPolicy._trim_policy_file_name(stored_policy)
-                    OrganizationPolicy.set_scp_attachment(
-                        config.get("scp"), organization_mapping, path, organizations
-                    )
                     if stored_policy not in policy_paths:
-                        path, policy_filename = OrganizationPolicy._trim_policy_file_name(
-                            stored_policy
+                        path, policy_filename = (
+                            OrganizationPolicy._trim_policy_file_name(stored_policy)
                         )
                         OrganizationPolicy.clean_and_remove_policy_attachment(
                             organization_mapping,
                             path,
                             policy_filename,
                             organizations,
-                            policy_type
+                            policy_type,
+                            keep_full_aws_access=(path not in active_targets),
                         )
             except ParameterNotFoundError:
                 LOGGER.debug(
@@ -188,75 +282,18 @@ class OrganizationPolicy:
                     _type,
                 )
 
+            configured_scp_targets = set()
             for policy_path in policy_paths:
-                path, policy_filename = OrganizationPolicy._trim_policy_file_name(policy_path)
-                policy_name = OrganizationPolicy.return_policy_name(
-                    policy_type,
-                    path,
-                    policy_filename
+                path = self._sync_policy(
+                    organizations, organization_mapping, policy_type, _type, policy_path
                 )
-                policy_id = organizations.describe_policy_id_for_target(
-                    organization_mapping[path],
-                    policy_name,
-                    policy_type
-                )
-                proposed_policy = Organizations.get_policy_body(policy_path)
-                if policy_id:
-                    current_policy = organizations.describe_policy(policy_id)
-                    if self._compare_ordered_policy(
-                        current_policy.get("Content")
-                    ) == self._compare_ordered_policy(proposed_policy):
-                        LOGGER.info(
-                            "Policy (%s) %s does not require updating. Name is: %s",
-                            _type,
-                            organization_mapping[path],
-                            policy_name,
-                        )
-                        continue
-                    LOGGER.info(
-                        "Policy (%s) will be updated for %s. Name is: %s",
-                        _type,
-                        organization_mapping[path],
-                        policy_name,
+                if (
+                    policy_type == "SERVICE_CONTROL_POLICY"
+                    and path not in configured_scp_targets
+                ):
+                    OrganizationPolicy.set_scp_attachment(
+                        config.get("scp"), organization_mapping, path, organizations
                     )
-                    organizations.update_policy(
-                        proposed_policy,
-                        policy_id,
-                    )
-                    continue
-                try:
-                    policy_id = organizations.create_policy(
-                        proposed_policy,
-                        policy_name,
-                        policy_type
-                    )
-                    LOGGER.info(
-                        "Policy (%s) has been created for %s. Name is: %s",
-                        _type,
-                        organization_mapping[path],
-                        policy_name
-                    )
-                    organizations.attach_policy(
-                        policy_id,
-                        organization_mapping[path],
-                    )
-                except organizations.client.exceptions.DuplicatePolicyAttachmentException:
-                    LOGGER.info(
-                        "Policy (%s) for %s with name %s exists and is attached already.",
-                        _type,
-                        organization_mapping[path],
-                        policy_name
-                    )
-                except organizations.client.exceptions.DuplicatePolicyException:
-                    LOGGER.info(
-                        "Policy (%s) for %s with name %s exists ensuring attached.",
-                        _type,
-                        organization_mapping[path],
-                        policy_name
-                    )
-                    policy_id = organizations.list_policies(
-                        policy_name,
-                        _type
-                    )
-                    organizations.attach_policy(policy_id, organization_mapping[path])
-            parameter_store.put_parameter(_type, str(policy_paths))
+                    configured_scp_targets.add(path)
+
+            parameter_store.put_parameter(param_name, str(policy_paths))
