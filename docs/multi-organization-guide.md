@@ -37,7 +37,7 @@ The following diagram shows such a setup in the most generic level:
 ## Common Use Case for a Multi-Organization ADF Setup - A Multi-Stage Landing Zone
 
 The most common use case for a multi-organization ADF setup is a multi-stage
-(and multi-organization) [landing zone](https://docs.aws.amazon.com/prescriptive-guidance/latest/migration-aws-environment/understanding-landing-zones.html).
+(and multi-organization) [landing zone](https://docs.aws.amazon.com/prescriptive-guidance/latest/strategy-migration/aws-landing-zone.html).
 Such a setup enables stable landing zone feature development that is otherwise
 not possible in a single AWS Organization.
 
@@ -131,8 +131,8 @@ AWS Organization stage ("dev", "int", "prod") and ADF will behave exactly the sa
 
 One challenge with synchronizing the `aws-deployment-framework-bootstrap` repository
 across AWS Organizations is that the contents of the `adfconfig.yml` configuration
-file is typically tailored to the ADF installation. The can be solved by adding a
-custom adfconfig file for the given organization.
+file is typically tailored to the ADF installation. This can be solved by
+adding a custom adfconfig file for the given organization.
 
 Adding a configuration file with the name pattern `adfconfig.{organization id}.yml``
 in the root of the`aws-deployment-framework-bootstrap` repository will take

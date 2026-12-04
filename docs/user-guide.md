@@ -445,8 +445,8 @@ notification_endpoint:
   **Start**, **Complete**, or **Fail**.
 - *schedule* *(String)* defaults to none
   - If the Pipeline should execute on a specific schedule. Schedules are defined
-    by using a Rate or an Expression. See
-    [here](https://docs.aws.amazon.com/AmazonCloudWatch/latest/events/ScheduledEvents.html#RateExpressions)
+    by using a Rate or an Expression. See the
+    [CloudWatch schedule expressions documentation](https://docs.aws.amazon.com/AmazonCloudWatch/latest/events/ScheduledEvents.html#RateExpressions)
     for more information on how to define a Rate or an Expression.
 
 - *restart_execution_on_update* *(Boolean)* default: `False`.
@@ -1069,7 +1069,7 @@ extra step required to deploy a SAM template is that you execute
 so:
 
 For example, deploying a NodeJS Serverless Application from AWS CodeBuild with
-the `aws/codebuild/standard:7.0` image can be done with a `buildspec.yml` that
+the `aws/codebuild/standard:8.0` image can be done with a `buildspec.yml` that
 looks like the following
 [read more](https://docs.aws.amazon.com/codebuild/latest/userguide/build-spec-ref.html#runtime-versions-buildspec-file):
 
@@ -1080,7 +1080,7 @@ phases:
   install:
     runtime-versions:
       python: 3.12
-      nodejs: 20
+      nodejs: 24
   pre_build:
     commands:
       - aws s3 cp s3://$S3_BUCKET_NAME/adf-build/ adf-build/ --recursive --quiet
@@ -1141,8 +1141,8 @@ pipelines:
       - *some_target_account
 ```
 
-For more advanced yaml usage, see
-[here](https://learnxinyminutes.com/docs/yaml/)
+For more advanced yaml usage, see the
+[YAML tutorial](https://learnxinyminutes.com/docs/yaml/)
 
 ### One to many relationships
 

@@ -1,25 +1,36 @@
 name: ADF CI
 
-on: [push, pull_request]
+on:
+  # Only lint pushes to mainline; branch pushes are covered by the
+  # pull_request trigger below. This avoids MegaLinter running twice for
+  # the same commit when a branch has an open pull request.
+  push:
+    branches:
+      - main
+      - master
+  pull_request: {}
 
 env:
   CI_BUILD: 1
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12"]
+        python-version: ['3.12']
 
     steps:
       - name: Checkout Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 150
           fetch-tags: true
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Set the correct Node version using nvm
@@ -35,3 +46,11 @@ jobs:
       - name: Build fully
         run: |
           make clean build
+
+  makefile-samconfig-portability:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+      - name: Validate samconfig.toml parsing across sed versions (Docker only)
+        run: ./tests/makefile/samconfig-portability/run.sh docker

@@ -1,4 +1,4 @@
-boto3==1.39.3
-botocore==1.39.3
-docopt~=0.6.2
-schema==0.7.7
+boto3==1.44.5
+botocore==1.44.5
+docopt-ng~=0.9.0
+schema==0.7.8

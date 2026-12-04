@@ -1,2 +1,2 @@
-boto3==1.39.3
+boto3==1.44.5
 cfn-custom-resource~=1.0.1
