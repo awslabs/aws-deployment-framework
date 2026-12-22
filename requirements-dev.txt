@@ -2,7 +2,7 @@ cfn-lint~=1.58.0
 isort==9.0.2
 mock==5.2.0
 pre-commit==4.7.0
-pylint==4.1.4
+pylint==4.2.0
 pytest~=9.2.0
 pytest-cov==7.1.0
 tox==4.67.16
