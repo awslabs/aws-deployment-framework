@@ -1,7 +1,7 @@
 # Install libs here that you might want in AWS CodeBuild (On the management
 # account)
 astroid==4.3.4
-aws-sam-cli==1.174.0
+aws-sam-cli==1.175.0
 boto3==1.44.5
 botocore==1.44.5
 pip~=26.3
