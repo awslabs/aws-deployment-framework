@@ -556,6 +556,27 @@ Valid options are: `DEBUG`, `INFO`, `WARN`, `ERROR`, and `CRITICAL`.
 **Explanation:**
 At what Log Level the ADF should operate, default is INFO.
 
+#### Parameter BootstrapBuildArchitecture
+
+Optional, default value: `x86_64`
+
+Example: `arm64`
+Valid options are: `x86_64`, `arm64`.
+
+**Explanation:**
+The CPU architecture of the AWS CodeBuild environment that runs the ADF
+bootstrap pipeline build in the management account.
+The AWS Lambda functions and layers of ADF are always built for `arm64`.
+With `x86_64`, the build emulates `arm64` using QEMU, which results in
+platform mismatch warnings in the build logs.
+With `arm64`, the build runs natively on an ARM CodeBuild environment
+(`aws/codebuild/amazonlinux-aarch64-standard:4.0`) and no emulation is used.
+
+ADF is installed in the `us-east-1` region, where AWS CodeBuild supports ARM
+environments.
+This parameter does not change the build environment of the pipelines in the
+deployment account.
+
 #### Confirm changes before deploy
 
 Recommended: `Yes`
