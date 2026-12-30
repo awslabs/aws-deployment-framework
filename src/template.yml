@@ -159,6 +159,21 @@ Parameters:
     Default: "1900-12-31T23:59:59Z"
     AllowedPattern: "\\d{4}-[0-1]\\d-[0-3]\\dT[0-2]\\d:[0-5]\\d:[0-5]\\d([+-][0-2]\\d:[0-5]\\d|Z)"
 
+  BootstrapBuildArchitecture:
+    Description: >-
+      The CPU architecture of the AWS CodeBuild environment that runs the
+      ADF bootstrap pipeline build. The Lambda functions and layers of ADF
+      are always built for arm64. When this is set to x86_64 (default), the
+      build uses QEMU emulation to build them. When set to arm64, the build
+      runs natively on an ARM CodeBuild environment, without emulation.
+
+      Valid options are: x86_64, arm64
+    Type: String
+    Default: "x86_64"
+    AllowedValues:
+      - "x86_64"
+      - "arm64"
+
 Globals:
   Function:
     Architectures:
@@ -168,6 +183,9 @@ Globals:
     Timeout: 300
 
 Conditions:
+  BootstrapBuildOnArm: !Equals
+    - !Ref BootstrapBuildArchitecture
+    - "arm64"
   CreateCrossAccountAccessRole: !Equals
     - !Ref AllowBootstrappingOfManagementAccount
     - "Yes"
@@ -1629,7 +1647,10 @@ Resources:
       Environment:
         ComputeType: "BUILD_GENERAL1_LARGE"
         PrivilegedMode: false
-        Image: "aws/codebuild/standard:8.0"
+        Image: !If
+          - BootstrapBuildOnArm
+          - "aws/codebuild/amazonlinux-aarch64-standard:4.0"
+          - "aws/codebuild/standard:8.0"
         EnvironmentVariables:
           - Name: ADF_VERSION
             Value: !FindInMap ["Metadata", "ADF", "Version"]
@@ -1655,7 +1676,7 @@ Resources:
             Value: !Ref DeploymentAccountMainRegion
           - Name: ACCOUNT_BOOTSTRAPPING_STATE_MACHINE_ARN
             Value: !Ref AccountBootstrappingStateMachine
-        Type: LINUX_CONTAINER
+        Type: !If [BootstrapBuildOnArm, ARM_CONTAINER, LINUX_CONTAINER]
       Name: "adf-bootstrap-pipeline-build"
       ServiceRole: !GetAtt BootstrapCodeBuildRole.Arn
       Source:
@@ -1690,10 +1711,14 @@ Resources:
                   else
                     echo "Skipping tests"
                   fi
-                - >-
-                  docker run --privileged --rm
-                  public.ecr.aws/eks-distro-build-tooling/binfmt-misc:qemu-v7.0.0
-                  --install arm64
+                - |
+                  # Only needed when building on x86_64, as the Lambda
+                  # functions and layers are built for arm64.
+                  if [ "$(uname -m)" = "x86_64" ]; then
+                    docker run --privileged --rm \
+                      public.ecr.aws/eks-distro-build-tooling/binfmt-misc:qemu-v7.0.0 \
+                      --install arm64
+                  fi
             build:
               commands:
                 - >-
